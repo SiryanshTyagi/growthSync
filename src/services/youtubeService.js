@@ -1,5 +1,6 @@
-const axios = require("axios");
-const { YT_API_KEY, REGION } = require("../../config");
+import axios from "axios";
+import { YT_API_KEY, REGION  } from "../../config.js";
+
 
 async function fetchTrendingVideos() {
     const response = await axios.get("https://www.googleapis.com/youtube/v3/videos", {
@@ -15,4 +16,5 @@ async function fetchTrendingMusic() {
     return response.data.items;
 }
 
-module.exports = { fetchTrendingVideos, fetchTrendingMusic };
+
+export { fetchTrendingVideos, fetchTrendingMusic };

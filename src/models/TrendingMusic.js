@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const trendingMusicSchema = new mongoose.Schema({
     timestamp: {
@@ -37,4 +37,5 @@ const trendingMusicSchema = new mongoose.Schema({
 
 
 
-module.exports = mongoose.model("TrendingMusic", trendingMusicSchema);
+
+export default mongoose.model("TrendingMusic", trendingMusicSchema);

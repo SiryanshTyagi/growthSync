@@ -1,13 +1,6 @@
-const axios = require("axios");
-const { REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_USER_AGENT } = require("../../config");
+import axios from "axios";
+import { REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_USER_AGENT } from "../../config.js";
 
-const axios = require("axios");
-
-const {
-    REDDIT_CLIENT_ID,
-    REDDIT_CLIENT_SECRET,
-    REDDIT_USER_AGENT
-} = require("../config");
 
 async function getAccessToken() {
     const response = await axios.post(
@@ -47,4 +40,5 @@ async function fetchTrendingRedditPosts() {
     return response.data.data.children.map(post => post.data);
 }
 
-module.exports = { fetchTrendingRedditPosts };
+
+export { fetchTrendingRedditPosts };

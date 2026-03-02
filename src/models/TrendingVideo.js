@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const trendingVideoSchema = new mongoose.Schema({
     timestamp: {
@@ -35,4 +35,5 @@ const trendingVideoSchema = new mongoose.Schema({
 
 });
 
-module.exports = mongoose.model("TrendingVideo", trendingVideoSchema);
+
+export default mongoose.model("TrendingVideo", trendingVideoSchema);

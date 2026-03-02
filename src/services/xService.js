@@ -1,7 +1,5 @@
-const axios = require("axios");
-const { X_BEARER_TOKEN } = require("../../config");
-
-// ... (Tumhara saara purana twitter/x code yahan daal do)
+import axios from "axios";
+import { X_BEARER_TOKEN } from "../../config.js";
 
 async function fetchTrendingHashtagsIndia() {
   try {
@@ -48,4 +46,4 @@ async function fetchTrendingHashtagsIndia() {
   }
 }
 
-module.exports = { fetchTrendingHashtagsIndia };
+export { fetchTrendingHashtagsIndia };

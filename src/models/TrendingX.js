@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const trendingXSchema = new mongoose.Schema(
   {
@@ -11,4 +11,5 @@ const trendingXSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model("TrendingX", trendingXSchema);
+
+export default mongoose.model("TrendingX", trendingXSchema);

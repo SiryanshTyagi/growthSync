@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
 const trendingRedditSchema = new mongoose.Schema({
     timestamp: {
@@ -40,4 +40,5 @@ const trendingRedditSchema = new mongoose.Schema({
 
 });
 
-module.exports = mongoose.model("TrendingReddit", trendingRedditSchema);
+
+export default mongoose.model("TrendingReddit", trendingRedditSchema);
