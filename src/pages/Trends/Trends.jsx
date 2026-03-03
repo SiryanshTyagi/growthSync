@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import axios from "axios";
+import axios from "axios"; // API calls ke liye
 import { Loader2, Clock } from "lucide-react";
 import { C, font } from "../../theme/theme.js";
 import { YoutubeTrends, RedditTrends, XTrends, MusicTrends } from "./PlatformViews";
@@ -21,7 +21,7 @@ const Trends = () => {
     const fetchData = async () => {
       try {
         setLoading(true);
-        const res = await axios.get("/api/v1/trending");
+        const res = await axios.get("/api/v1/trending"); // ye 
         if (res.data?.success) {
           const d = res.data.data;
           setApiTrends({

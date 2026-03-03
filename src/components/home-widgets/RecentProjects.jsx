@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import axios from "axios";
+import axios from "axios"; // 
 import ProjectItem from "./ProjectItem";
 import ProjectSkeleton from "./ProjectSkeleton"; // Import Skeleton
 
@@ -50,6 +50,8 @@ const RecentProjects = () => {
           ))}
         </div>
       )}
+
+
     </section>
   );
 };
