@@ -2,6 +2,11 @@ import axios from "axios";
 import { X_BEARER_TOKEN } from "../../config.js";
 
 async function fetchTrendingHashtagsIndia() {
+  if (!X_BEARER_TOKEN) {
+    console.warn("X_BEARER_TOKEN is missing. Skipping X hashtag fetch.");
+    return [];
+  }
+
   try {
     const response = await axios.get(
       "https://api.twitter.com/2/tweets/search/recent",
@@ -41,7 +46,12 @@ async function fetchTrendingHashtagsIndia() {
     return sorted;
 
   } catch (error) {
-    console.error("Error fetching X data:", error.response?.data || error.message);
+    if (error.response?.status === 401) {
+      console.warn("X API token is unauthorized. Skipping X hashtag fetch.");
+      return [];
+    }
+
+    console.warn("X fetch warning:", error.response?.data || error.message);
     return [];
   }
 }

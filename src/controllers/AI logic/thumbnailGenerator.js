@@ -1,10 +1,7 @@
-import Groq from "groq-sdk";
+import { generateTextFromAI } from "../../services/aiService.js";
 import { generateThumbnailImage } from "../../services/thumbnailService.js";
 import Project from "../../models/Project.js";
-
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+import { logError } from "../../utils/logger.js";
 
 export const generateThumbnail = async (req, res) => {
   try {
@@ -22,13 +19,13 @@ export const generateThumbnail = async (req, res) => {
     }
 
     // ======================================
-    // STEP 1 — Prompt Engineering (Groq)
+    // STEP 1 — Prompt Engineering (Titan Text)
     // ======================================
 
     const promptEngineeringInput = `
 You are an expert YouTube thumbnail prompt engineer.
 
-Convert the following structured inputs into a highly detailed SDXL image generation prompt.
+Convert the following structured inputs into a detailed image generation prompt.
 
 Title: ${title}
 Mood: ${mood || "Dramatic"}
@@ -45,29 +42,28 @@ Requirements:
 - Ultra detailed
 
 Return ONLY the final image generation prompt.
-No markdown.
-No explanation.
 `;
 
-    const groqResponse = await groq.chat.completions.create({
-      model: "llama-3.3-70b-versatile",
-      messages: [
-        {
-          role: "system",
-          content: "You are a professional AI prompt engineer.",
-        },
-        { role: "user", content: promptEngineeringInput },
-      ],
+    const enhancedPrompt = await generateTextFromAI({
+      prompt: promptEngineeringInput,
+      maxTokens: 300,
       temperature: 0.7,
+      topP: 0.9,
     });
 
-    const enhancedPrompt = groqResponse.choices[0].message.content.trim();
-
     // ======================================
-    // STEP 2 — Generate Image (Replicate)
+    // STEP 2 — Generate Image (Titan Image → S3)
     // ======================================
 
-    const imageUrl = await generateThumbnailImage(enhancedPrompt);
+    const { thumbnailUrl: imageUrl, promptUsed } = await generateThumbnailImage(
+      enhancedPrompt,
+      {
+        title,
+        mood,
+        colorPreference,
+        userDescription,
+      },
+    );
 
     // ======================================
     // STEP 3 — Project Handling Logic
@@ -95,7 +91,7 @@ No explanation.
       });
     }
 
-    // If we have a project → save thumbnail
+    // Save thumbnail to project
     if (targetProject) {
       targetProject.thumbnailUrl = imageUrl;
       targetProject.title = title;
@@ -106,13 +102,30 @@ No explanation.
       return res.json(targetProject);
     }
 
-    // Case 3 — Just return thumbnail (no saving)
+    // Case 3 — Just return thumbnail
     return res.json({
       thumbnailUrl: imageUrl,
-      promptUsed: enhancedPrompt,
+      promptUsed,
     });
   } catch (error) {
-    console.error("Thumbnail Error:", error);
-    res.status(500).json({ message: "Thumbnail generation failed" });
+    logError("Thumbnail generation failed", error, {
+      userId: req.user?._id?.toString?.(),
+      route: req.originalUrl,
+      method: req.method,
+      payload: {
+        projectId: req.body?.projectId || null,
+        title: req.body?.title || "",
+      },
+    });
+
+    const status =
+      Number.isInteger(error?.statusCode) && error.statusCode >= 400
+        ? error.statusCode
+        : 500;
+
+    res.status(status).json({
+      message: error?.message || "Thumbnail generation failed",
+      details: error?.details,
+    });
   }
 };

@@ -8,6 +8,21 @@ import TrendingVideo from "../models/TrendingVideo.js";
 import TrendingMusic from "../models/TrendingMusic.js";
 import TrendingReddit from "../models/TrendingReddit.js";
 
+const bulkUpsertByKey = async (Model, docs, key) => {
+  if (!docs.length) return;
+
+  await Model.bulkWrite(
+    docs.map((doc) => ({
+      updateOne: {
+        filter: { [key]: doc[key] },
+        update: { $set: doc },
+        upsert: true,
+      },
+    })),
+    { ordered: false },
+  );
+};
+
 /* ------------------- YOUTUBE TRENDING VIDEOS ------------------- */
 async function collectTrendingVideos() {
   try {
@@ -22,11 +37,11 @@ async function collectTrendingVideos() {
     }));
 
     if (docs.length) {
-      await TrendingVideo.insertMany(docs, { ordered: false });
+      await bulkUpsertByKey(TrendingVideo, docs, "videoId");
       console.log("Videos saved at:", new Date());
     }
   } catch (error) {
-    console.error("Error collecting videos:", error.message);
+    console.warn("Video collection warning:", error.message);
   }
 }
 
@@ -38,17 +53,17 @@ async function collectTrendingMusic() {
     const docs = musicVideos.map(video => ({
       videoId: video.id,
       title: video.snippet.title,
-      description: video.snippet.description,
-      publishedAt: new Date(video.snippet.publishedAt),
-      categoryId: video.snippet.categoryId
+      views: Number(video.statistics?.viewCount || 0),
+      likes: Number(video.statistics?.likeCount || 0),
+      comments: Number(video.statistics?.commentCount || 0)
     }));
 
     if (docs.length) {
-      await TrendingMusic.insertMany(docs, { ordered: false });
+      await bulkUpsertByKey(TrendingMusic, docs, "videoId");
       console.log("Music saved at:", new Date());
     }
   } catch (error) {
-    console.error("Error collecting music:", error.message);
+    console.warn("Music collection warning:", error.message);
   }
 }
 
@@ -67,11 +82,11 @@ async function collectTrendingReddit() {
     }));
 
     if (docs.length) {
-      await TrendingReddit.insertMany(docs, { ordered: false });
+      await bulkUpsertByKey(TrendingReddit, docs, "postId");
       console.log("Reddit data saved at:", new Date());
     }
   } catch (error) {
-    console.error("Error collecting Reddit posts:", error.message);
+    console.warn("Reddit collection warning:", error.message);
   }
 }
 
@@ -94,7 +109,7 @@ async function collectTrendingX() {
     }
     console.log("X hashtags saved at:", new Date());
   } catch (error) {
-    console.error("Error collecting X hashtags:", error);
+    console.warn("X collection warning:", error.message);
   }
 }
 
