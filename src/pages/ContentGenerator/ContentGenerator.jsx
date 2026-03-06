@@ -1,152 +1,426 @@
-import React, { useState } from "react";
-import { Send, Youtube, Sparkles, User } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import axios from "axios";
+import toast from "react-hot-toast";
+import { Loader2, Sparkles, Send, Save } from "lucide-react";
 import { C, font } from "../../theme/theme.js";
 import styles from "./ContentGenerator.module.css";
+import useProjects from "../../hooks/useProjects.js";
 
-// import axios from "axios"; // 1. Axios import karo
+const promptTypes = [
+  "Storytelling",
+  "Educational",
+  "Controversial",
+  "Listicle",
+  "Short-form",
+];
 
+const tabs = [
+  { key: "script", label: "Script" },
+  { key: "hook", label: "Hook" },
+  { key: "title", label: "Title" },
+  { key: "description", label: "Caption" },
+  { key: "hashtags", label: "Hashtags" },
+];
+const TAB_KEYS = tabs.map((t) => t.key);
 
+const normalizeHashtags = (hashtags) => {
+  if (Array.isArray(hashtags)) return hashtags;
+  return String(hashtags || "")
+    .split(/[\s,]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+};
 
-const ContentGenerator = () => {
-  const [inputText, setInputText] = useState("");
+const ContentGenerator = ({ linkedProjectId = "" }) => {
+  const [formData, setFormData] = useState({
+    topic: "",
+    platform: "youtube",
+    niche: "",
+    promptType: "Storytelling",
+  });
+  const [saveMode, setSaveMode] = useState("new");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
-  const [activeTab, setActiveTab] = useState("Script");
-  const [selectedSuggestion, setSelectedSuggestion] = useState(0); 
-  
-  const [chatHistory, setChatHistory] = useState([
-    {
-      role: "ai",
-      content: "I've structured the script to prioritize storytelling, as you requested. Would you like to expand on the myth-busting section?"
-    }
-  ]);
+  const [isRefining, setIsRefining] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [generated, setGenerated] = useState(null);
+  const [activeTab, setActiveTab] = useState("script");
+  const [chatInputByTab, setChatInputByTab] = useState(() =>
+    Object.fromEntries(TAB_KEYS.map((key) => [key, ""])),
+  );
+  const [chatMessagesByTab, setChatMessagesByTab] = useState(() =>
+    Object.fromEntries(TAB_KEYS.map((key) => [key, []])),
+  );
 
-  const projectContext = {
-    name: "AI Workforce Future",
-    platform: "YouTube",
-    trendTitle: "AI Replacing Entry-Level Jobs",
-    score: 87,
-    keywords: "#AIreplacement #FutureOfWork #YouTubeTrends"
+  const { projects, loading: projectsLoading, fetchProjects } = useProjects();
+  const isLinkedMode = Boolean(linkedProjectId);
+
+  useEffect(() => {
+    if (!linkedProjectId) return;
+    setSaveMode("existing");
+    setSelectedProjectId(linkedProjectId);
+  }, [linkedProjectId]);
+
+  const displayTitle = useMemo(() => {
+    if (!generated?.title) return "Generated Content";
+    return generated.title;
+  }, [generated]);
+  const activeTabLabel = tabs.find((t) => t.key === activeTab)?.label || "Script";
+  const activeChatInput = chatInputByTab[activeTab] || "";
+  const activeChatMessages = chatMessagesByTab[activeTab] || [];
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const aiSuggestions = [
-    "Create a storytelling script explaining why AI is replacing entry-level jobs.",
-    "Generate a 60-sec short breaking myths around this trend.",
-    "Write a controversial opinion piece to boost engagement."
-  ];
-
-  const handleSendMessage = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
 
-    const userMessage = { role: "user", content: inputText };
-    setChatHistory(prev => [...prev, userMessage]);
-    setInputText("");
     setIsGenerating(true);
+    try {
+      const payload = {
+        topic: formData.topic,
+        platform: formData.platform,
+        niche: formData.niche,
+        promptType: formData.promptType,
+      };
 
-    setTimeout(() => {
-      setChatHistory(prev => [...prev, { role: "ai", content: "Generating awesome content based on your prompt... ✨" }]);
+      const response = await axios.post("/api/ai/generate-content", payload);
+      const content = {
+        ...response.data,
+        hashtags: normalizeHashtags(response.data?.hashtags),
+      };
+
+      setGenerated(content);
+      setChatInputByTab(Object.fromEntries(TAB_KEYS.map((key) => [key, ""])));
+      setChatMessagesByTab(
+        Object.fromEntries(
+          tabs.map((tab) => [
+            tab.key,
+            [
+              {
+                role: "assistant",
+                text: `I generated your ${tab.label.toLowerCase()} draft. Tell me what to change.`,
+              },
+            ],
+          ]),
+        ),
+      );
+      setActiveTab("script");
+      toast.success("Content generated. Refine it in chat, then save.");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Content generation failed");
+    } finally {
       setIsGenerating(false);
-    }, 1500);
+    }
+  };
+
+  const handleRefine = async () => {
+    if (!activeChatInput.trim() || !generated) return;
+
+    const userText = activeChatInput.trim();
+    setChatInputByTab((prev) => ({ ...prev, [activeTab]: "" }));
+
+    const nextMessages = [...activeChatMessages, { role: "user", text: userText }];
+    setChatMessagesByTab((prev) => ({ ...prev, [activeTab]: nextMessages }));
+    setIsRefining(true);
+
+    try {
+      const response = await axios.post("/api/ai/refine-content", {
+        currentContent: generated,
+        userMessage: userText,
+        history: nextMessages,
+        topic: formData.topic,
+        platform: formData.platform,
+        niche: formData.niche,
+        targetField: activeTab,
+      });
+
+      const refined = {
+        ...response.data?.content,
+        hashtags: normalizeHashtags(response.data?.content?.hashtags),
+      };
+
+      setGenerated(refined);
+      setChatMessagesByTab((prev) => ({
+        ...prev,
+        [activeTab]: [
+          ...nextMessages,
+          {
+            role: "assistant",
+            text:
+              response.data?.assistantMessage ||
+              `Done. I updated the ${activeTabLabel.toLowerCase()} as requested.`,
+          },
+        ],
+      }));
+      toast.success("Content updated");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Refinement failed");
+      setChatMessagesByTab((prev) => ({
+        ...prev,
+        [activeTab]: [
+          ...nextMessages,
+          {
+            role: "assistant",
+            text: `I couldn't update the ${activeTabLabel.toLowerCase()}. Please try a clearer instruction.`,
+          },
+        ],
+      }));
+    } finally {
+      setIsRefining(false);
+    }
+  };
+
+  const handleSaveToProject = async () => {
+    if (!generated) {
+      toast.error("Generate content first.");
+      return;
+    }
+
+    if ((isLinkedMode || saveMode === "existing") && !(selectedProjectId || linkedProjectId)) {
+      toast.error("Please select a project.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const payload = {
+        content: generated,
+        topic: formData.topic,
+        platform: formData.platform,
+        niche: formData.niche,
+        createNew: !isLinkedMode && saveMode === "new",
+      };
+
+      if (isLinkedMode || saveMode === "existing") {
+        payload.projectId = selectedProjectId || linkedProjectId;
+      }
+
+      const response = await axios.post("/api/ai/save-content", payload);
+      const savedProject = response.data;
+
+      if (!isLinkedMode && saveMode === "new") {
+        setSaveMode("existing");
+        setSelectedProjectId(savedProject?._id || "");
+      }
+
+      await fetchProjects();
+      toast.success("Final content saved to project");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Save failed");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const getTabContent = () => {
+    if (!generated) return "Fill the form and generate content first.";
+
+    if (activeTab === "hashtags") {
+      return generated.hashtags?.length ? generated.hashtags.join(" ") : "No hashtags";
+    }
+
+    return generated[activeTab] || "No content";
   };
 
   return (
     <div style={{ fontFamily: font, animation: "fadeIn 0.3s ease" }}>
       <div className={styles.generatorGrid}>
-        
-        {/* Left Panel */}
         <div className={`${styles.leftPanel} ${styles.mainContainer}`}>
-          <div>
-            <h3 style={{ color: C.textPrimary, fontSize: 16, marginBottom: 12 }}>Project Context</h3>
-            <div style={{ color: C.textSecondary, fontSize: 13, lineHeight: 1.8 }}>
-              <div>Project Name: <span style={{color: C.textPrimary}}>{projectContext.name}</span></div>
-              <div style={{display: 'flex', alignItems: 'center', gap: 5}}>
-                Platform: <Youtube size={14} color="#ff0000"/> <span style={{color: C.textPrimary}}>{projectContext.platform}</span>
-              </div>
-              <div>Selected Trend Title: <span style={{color: C.textPrimary}}>'{projectContext.trendTitle}'</span></div>
-              <div>Trend Score: <span style={{color: C.accent, fontWeight: 700}}>{projectContext.score}/100</span></div>
-              <div style={{marginTop: 8}}>Saved Keywords / Hashtags:<br/> <span style={{color: C.textPrimary}}>{projectContext.keywords}</span></div>
-            </div>
-          </div>
+          <h3 style={{ color: C.textPrimary, fontSize: 16, marginBottom: 12 }}>
+            Generate AI Content
+          </h3>
 
-          <div>
-            <h3 style={{ color: C.textPrimary, fontSize: 16, marginBottom: 12 }}>Suggested Content Directions</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {aiSuggestions.map((suggestion, index) => (
-                <div 
-                  key={index}
-                  onClick={() => setSelectedSuggestion(index)}
-                  className={`${styles.suggestionCard} ${selectedSuggestion === index ? styles.suggestionCardActive : ''}`}
-                >
-                  {suggestion}
-                </div>
-              ))}
+          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <label style={{ color: C.textSecondary, fontSize: 12 }}>Topic *</label>
+              <input
+                name="topic"
+                value={formData.topic}
+                onChange={handleInputChange}
+                required
+                placeholder="e.g. AI replacing entry-level jobs"
+                style={{ width: "100%", marginTop: 6, background: C.bgSidebar, border: `1px solid ${C.border}`, color: C.textPrimary, borderRadius: 8, padding: "10px 12px" }}
+              />
             </div>
-          </div>
+
+            <div>
+              <label style={{ color: C.textSecondary, fontSize: 12 }}>Platform *</label>
+              <select
+                name="platform"
+                value={formData.platform}
+                onChange={handleInputChange}
+                style={{ width: "100%", marginTop: 6, background: C.bgSidebar, border: `1px solid ${C.border}`, color: C.textPrimary, borderRadius: 8, padding: "10px 12px" }}
+              >
+                <option value="youtube">YouTube</option>
+                <option value="instagram">Instagram</option>
+                <option value="x">X</option>
+                <option value="reddit">Reddit</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ color: C.textSecondary, fontSize: 12 }}>Niche *</label>
+              <input
+                name="niche"
+                value={formData.niche}
+                onChange={handleInputChange}
+                required
+                placeholder="e.g. Technology"
+                style={{ width: "100%", marginTop: 6, background: C.bgSidebar, border: `1px solid ${C.border}`, color: C.textPrimary, borderRadius: 8, padding: "10px 12px" }}
+              />
+            </div>
+
+            <div>
+              <label style={{ color: C.textSecondary, fontSize: 12 }}>Prompt Type *</label>
+              <select
+                name="promptType"
+                value={formData.promptType}
+                onChange={handleInputChange}
+                style={{ width: "100%", marginTop: 6, background: C.bgSidebar, border: `1px solid ${C.border}`, color: C.textPrimary, borderRadius: 8, padding: "10px 12px" }}
+              >
+                {promptTypes.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+
+            {!isLinkedMode && (
+              <div>
+                <label style={{ color: C.textSecondary, fontSize: 12 }}>Save To *</label>
+                <select
+                  value={saveMode}
+                  onChange={(e) => {
+                    setSaveMode(e.target.value);
+                    if (e.target.value === "new") setSelectedProjectId("");
+                  }}
+                  style={{ width: "100%", marginTop: 6, background: C.bgSidebar, border: `1px solid ${C.border}`, color: C.textPrimary, borderRadius: 8, padding: "10px 12px" }}
+                >
+                  <option value="new">Create a new project</option>
+                  <option value="existing">Add to an existing project</option>
+                </select>
+              </div>
+            )}
+
+            {isLinkedMode && (
+              <div style={{ color: C.accent, fontSize: 12, border: `1px solid ${C.borderAccent}`, background: C.accentDim, borderRadius: 8, padding: "10px 12px" }}>
+                Final content will be saved to your active project.
+              </div>
+            )}
+
+            {!isLinkedMode && saveMode === "existing" && (
+              <div>
+                <label style={{ color: C.textSecondary, fontSize: 12 }}>Select Project *</label>
+                <select
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  disabled={projectsLoading || projects.length === 0}
+                  style={{ width: "100%", marginTop: 6, background: C.bgSidebar, border: `1px solid ${C.border}`, color: C.textPrimary, borderRadius: 8, padding: "10px 12px" }}
+                >
+                  <option value="">
+                    {projectsLoading ? "Loading projects..." : projects.length === 0 ? "No projects found" : "Choose a project"}
+                  </option>
+                  {projects.map((project) => (
+                    <option key={project._id} value={project._id}>
+                      {project.title?.trim()
+                        ? project.title
+                        : `Untitled (${new Date(project.createdAt).toLocaleDateString()})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isGenerating}
+              style={{ marginTop: 4, background: C.accent, color: C.textDark, border: "none", borderRadius: 8, padding: "10px 12px", fontWeight: 700, cursor: "pointer", opacity: isGenerating ? 0.7 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+            >
+              {isGenerating ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />}
+              {isGenerating ? "Generating..." : "Generate Draft"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveToProject}
+              disabled={isSaving || !generated || ((isLinkedMode || saveMode === "existing") && !(selectedProjectId || linkedProjectId))}
+              style={{ background: generated ? "transparent" : C.bgSidebar, color: generated ? C.accent : C.textMuted, border: `1px solid ${generated ? C.borderAccent : C.border}`, borderRadius: 8, padding: "10px 12px", fontWeight: 700, cursor: generated ? "pointer" : "not-allowed", opacity: isSaving ? 0.7 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+            >
+              {isSaving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
+              {isSaving ? "Saving..." : "Save Final To Project"}
+            </button>
+          </form>
         </div>
 
-        {/* Right Panel */}
         <div className={styles.rightPanel}>
-          <div style={{ padding: "20px 24px", borderBottom: `1px solid ${C.border}` }}>
-            <div style={{ background: "rgba(255,255,255,0.03)", padding: "10px 16px", borderRadius: 8, color: C.textSecondary, fontSize: 13, marginBottom: 16 }}>
-              Script for {projectContext.platform} Video - {projectContext.name}
-            </div>
-            
-            <div style={{ display: "flex", gap: 24 }}>
-              {["Script", "Hooks", "Captions", "Hashtags"].map(tab => (
-                <div 
-                  key={tab} 
-                  onClick={() => setActiveTab(tab)}
-                  style={{ 
-                    color: activeTab === tab ? C.accent : C.textSecondary,
-                    borderBottom: activeTab === tab ? `2px solid ${C.accent}` : "2px solid transparent",
-                    paddingBottom: 8, fontSize: 14, fontWeight: 500, cursor: "pointer", transition: "all 0.2s"
-                  }}
+          <div className={styles.outputHeader}>
+            <div className={styles.outputTitle}>{displayTitle}</div>
+            <div className={styles.tabs}>
+              {tabs.map((tab) => (
+                <button
+                  type="button"
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`${styles.tabBtn} ${activeTab === tab.key ? styles.tabBtnActive : ""}`}
                 >
-                  {tab}
-                </div>
+                  {tab.label}
+                </button>
               ))}
             </div>
           </div>
 
-          <div className={`${styles.chatArea} ${styles.mainContainer}`}>
-            {chatHistory.map((msg, idx) => (
-              <div key={idx} className={`${styles.messageRow} ${msg.role === 'ai' ? styles.messageAI : styles.messageUser}`}>
-                {msg.role === 'ai' && (
-                  <div style={{ width: 28, height: 28, borderRadius: "50%", background: C.bgSidebar, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <Sparkles size={14} color={C.accent} />
-                  </div>
-                )}
-                
-                <div style={{ fontSize: 14, lineHeight: 1.6, marginTop: msg.role === 'ai' ? 4 : 0 }}>
-                  {msg.content}
-                </div>
+          <div className={styles.chatArea}>
+            <div className={styles.generatedBox}>{getTabContent()}</div>
 
-                {msg.role === 'user' && (
-                  <div style={{ width: 28, height: 28, borderRadius: "50%", background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <User size={16} color={C.textDark} />
-                  </div>
-                )}
-              </div>
-            ))}
-            {isGenerating && <div style={{color: C.accent, fontSize: 13}}>GrowthSync AI is typing...</div>}
+            <div className={styles.chatMessages}>
+              {activeChatMessages.map((m, idx) => (
+                <div
+                  key={`${m.role}-${idx}`}
+                  className={`${styles.chatBubble} ${m.role === "user" ? styles.userBubble : styles.aiBubble}`}
+                >
+                  {m.text}
+                </div>
+              ))}
+              {isRefining && (
+                <div className={`${styles.chatBubble} ${styles.aiBubble}`}>
+                  <Loader2 className="animate-spin" size={14} /> Updating draft...
+                </div>
+              )}
+            </div>
           </div>
 
-          <form onSubmit={handleSendMessage} className={styles.inputContainer}>
+          <div className={styles.inputContainer}>
             <div className={styles.inputWrapper}>
-              <input 
-                type="text" 
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ask GrowthSync to modify or generate new content..." 
+              <input
+                value={activeChatInput}
+                onChange={(e) =>
+                  setChatInputByTab((prev) => ({
+                    ...prev,
+                    [activeTab]: e.target.value,
+                  }))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleRefine();
+                  }
+                }}
+                placeholder={`Tell AI how to refine ${activeTabLabel.toLowerCase()}...`}
                 className={styles.textInput}
-                disabled={isGenerating}
+                disabled={!generated || isRefining}
               />
-              <button type="submit" className={styles.sendBtn} disabled={isGenerating || !inputText.trim()}>
-                {isGenerating ? "..." : "Send"}
+              <button
+                type="button"
+                onClick={handleRefine}
+                className={styles.sendBtn}
+                disabled={!generated || !activeChatInput.trim() || isRefining}
+              >
+                {isRefining ? <Loader2 className="animate-spin" size={14} /> : <Send size={14} />} Send
               </button>
             </div>
-          </form>
-
+          </div>
         </div>
       </div>
     </div>
